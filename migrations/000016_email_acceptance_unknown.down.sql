@@ -14,6 +14,9 @@ $$;
 
 DROP TABLE notifications.email_dlq_recovery_audit;
 
+DROP INDEX notifications.ticket_email_attempts_recent_failures_idx;
+DROP INDEX notifications.ticket_email_jobs_attention_idx;
+
 DROP INDEX notifications.ticket_email_jobs_expired_lease_idx;
 CREATE INDEX ticket_email_jobs_expired_lease_idx
     ON notifications.ticket_email_jobs (lease_until, id)

@@ -19,6 +19,14 @@ CREATE INDEX ticket_email_jobs_expired_lease_idx
     ON notifications.ticket_email_jobs (lease_until, id)
     WHERE status IN ('preparing', 'sending');
 
+-- Keep the once-per-minute alarm query bounded as historical jobs grow.
+CREATE INDEX ticket_email_jobs_attention_idx
+    ON notifications.ticket_email_jobs (status)
+    WHERE status IN ('exhausted', 'rejected', 'acceptance_unknown');
+CREATE INDEX ticket_email_attempts_recent_failures_idx
+    ON notifications.ticket_email_attempts (created_at)
+    WHERE status = 'transport_failed';
+
 -- A selected archive replay is recorded in the same transaction as the
 -- event state change. No recipient address, body or QR is stored here.
 CREATE TABLE notifications.email_dlq_recovery_audit (
