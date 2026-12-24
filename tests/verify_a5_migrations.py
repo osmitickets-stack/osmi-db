@@ -30,7 +30,7 @@ def run(*args, data=None):
 def main():
     files = sorted((ROOT / 'migrations').glob('*.up.sql'))
     versions = [int(p.name.split('_')[0]) for p in files]
-    assert versions == list(range(1, 29)), 'Unexpected migration sequence'
+    assert versions == list(range(1, 30)), 'Unexpected migration sequence'
     before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     name = 'osmi-a5-migrations-' + uuid.uuid4().hex[:12]
     cid = run('docker', 'create', '--network', 'none', '--label', 'osmi.a5.isolated=migration-check',
@@ -76,7 +76,7 @@ def main():
             print('\n'.join(list(difflib.unified_diff(normalized[1].splitlines(), restored_normalized.splitlines()))[:45]))
             raise AssertionError('Restored schema differs')
         assert before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-        print('A5_MIGRATIONS=PASS|FRESH=1_TO_28|UPGRADE=16_TO_28|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
+        print('A5_MIGRATIONS=PASS|FRESH=1_TO_29|UPGRADE=16_TO_29|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
         print('SYNTHETIC_BACKUP_RESTORE=PASS|SHA256=' + backup_hash)
     finally:
         label = run('docker', 'inspect', '-f', '{{index .Config.Labels "osmi.a5.isolated"}}', cid).strip()
