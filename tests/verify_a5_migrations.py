@@ -1,5 +1,6 @@
 """Apply checked-in migrations to a disposable, networkless PG18/PostGIS container."""
 import hashlib
+import difflib
 from pathlib import Path
 import re
 import subprocess
@@ -7,6 +8,16 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def canonical_schema(text):
+    # PG18 may deparse varchar-array-to-text-array casts element by element
+    # after restore. Normalize only literal varchar arrays, retaining every
+    # value/operator/constraint; no schema or CHECK definition is discarded.
+    text = re.sub(r'^\\(?:un)?restrict .*$', '', text, flags=re.M)
+    literal = r"'(?:[^']|'')*'::character varying"
+    pattern = r"\(ARRAY\[(" + literal + r"(?:, " + literal + r")*)\]\)::text\[\]"
+    return re.sub(pattern, lambda m: 'ARRAY[' + re.sub(literal, lambda v: '(' + v.group(0) + ')::text', m.group(1)) + ']', text)
 
 
 def run(*args, data=None):
@@ -51,10 +62,22 @@ def main():
         assert sql('a5_upgrade', "SELECT count(*) FROM auth.users WHERE email='synthetic-a5@example.invalid'").strip() == '1'
         assert sql('a5_upgrade', "SELECT count(*) FROM crm.customers WHERE email='synthetic-a5@example.invalid' AND user_id IS NULL").strip() == '1'
         dumps = [run('docker', 'exec', cid, 'pg_dump', '-U', 'osmi', '-d', db, '--schema-only', '--no-owner', '--no-privileges') for db in ('a5_fresh','a5_upgrade')]
-        normalized = [re.sub(r'^\\(?:un)?restrict .*$', '', s, flags=re.M) for s in dumps]
+        normalized = [canonical_schema(s) for s in dumps]
         assert normalized[0] == normalized[1], 'Fresh and upgraded schemas differ'
+        backup = run('docker', 'exec', cid, 'pg_dump', '-U', 'osmi', '-d', 'a5_upgrade', '--no-owner', '--no-privileges')
+        backup_hash = hashlib.sha256(backup.encode('utf-8')).hexdigest()
+        sql('postgres', 'CREATE DATABASE a5_restored')
+        sql('a5_restored', backup)
+        assert sql('a5_restored', "SELECT count(*) FROM auth.users WHERE email='synthetic-a5@example.invalid'").strip() == '1'
+        assert sql('a5_restored', "SELECT count(*) FROM crm.customers WHERE email='synthetic-a5@example.invalid' AND user_id IS NULL").strip() == '1'
+        restored = run('docker', 'exec', cid, 'pg_dump', '-U', 'osmi', '-d', 'a5_restored', '--schema-only', '--no-owner', '--no-privileges')
+        restored_normalized = canonical_schema(restored)
+        if restored_normalized != normalized[1]:
+            print('\n'.join(list(difflib.unified_diff(normalized[1].splitlines(), restored_normalized.splitlines()))[:45]))
+            raise AssertionError('Restored schema differs')
         assert before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
         print('A5_MIGRATIONS=PASS|FRESH=1_TO_28|UPGRADE=16_TO_28|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
+        print('SYNTHETIC_BACKUP_RESTORE=PASS|SHA256=' + backup_hash)
     finally:
         label = run('docker', 'inspect', '-f', '{{index .Config.Labels "osmi.a5.isolated"}}', cid).strip()
         assert label == 'migration-check', 'Cleanup refused: unexpected container'
