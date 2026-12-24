@@ -1,0 +1,2 @@
+DROP TABLE auth.customer_registration_send_attempts;
+DROP TABLE auth.customer_registration_challenges;

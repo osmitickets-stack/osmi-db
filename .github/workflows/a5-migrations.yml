@@ -1,0 +1,16 @@
+name: A5 isolated migrations
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fresh and previous-schema upgrade
+        run: python3 -B tests/verify_a5_migrations.py
