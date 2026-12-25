@@ -31,7 +31,7 @@ def run(*args, data=None):
 def main():
     files = sorted((ROOT / 'migrations').glob('*.up.sql'))
     versions = [int(p.name.split('_')[0]) for p in files]
-    assert versions == list(range(1, 31)), 'Unexpected migration sequence'
+    assert versions == list(range(1, 32)), 'Unexpected migration sequence'
     before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     account_audit = (ROOT / 'scripts' / 'a5_2_audit_accounts.sql').read_text(encoding='utf-8')
     name = 'osmi-a5-migrations-' + uuid.uuid4().hex[:12]
@@ -94,7 +94,7 @@ def main():
             print('\n'.join(list(difflib.unified_diff(normalized[1].splitlines(), restored_normalized.splitlines()))[:45]))
             raise AssertionError('Restored schema differs')
         assert before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-        print('A5_MIGRATIONS=PASS|FRESH=1_TO_30|UPGRADE=16_TO_30|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
+        print('A5_MIGRATIONS=PASS|FRESH=1_TO_31|UPGRADE=16_TO_31|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
         print('SYNTHETIC_BACKUP_RESTORE=PASS|SHA256=' + backup_hash)
         print('A5_2_ACCOUNT_AUDIT=PASS|PRE_17=PASS|UPGRADED=PASS|REDACTED=PASS')
     finally:
