@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, wip/a5-6-integracion-seguridad]
 permissions:
   contents: read
 jobs:
