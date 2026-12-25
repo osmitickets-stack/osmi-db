@@ -1,0 +1,10 @@
+BEGIN;
+DROP TABLE billing.guest_purchase_session_orders;
+DROP TABLE billing.guest_purchase_sessions;
+DROP TABLE billing.guest_purchase_send_attempts;
+DROP TABLE billing.guest_purchase_challenges;
+DROP VIEW billing.guest_recoverable_tickets;
+DROP VIEW billing.guest_recoverable_orders;
+DROP INDEX billing.guest_recovery_paid_mailbox_idx;
+DROP FUNCTION billing.guest_recovery_mailbox_key(text);
+COMMIT;
