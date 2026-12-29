@@ -1,0 +1,12 @@
+BEGIN;
+DELETE FROM billing.guest_purchase_sessions s USING billing.buyer_support_sessions b WHERE s.token_hash=b.token_hash;
+DELETE FROM billing.guest_purchase_challenges WHERE purpose='buyer_support';
+DROP TABLE billing.buyer_support_sessions;
+DROP TABLE billing.buyer_support_contact;
+ALTER TABLE billing.guest_purchase_challenges DROP COLUMN purpose;
+DROP TABLE billing.buyer_support_audit;
+DROP TABLE billing.buyer_support_meetings;
+DROP TABLE billing.buyer_support_tickets;
+DROP TABLE billing.buyer_support_cases;
+DROP TABLE auth.buyer_support_staff;
+COMMIT;

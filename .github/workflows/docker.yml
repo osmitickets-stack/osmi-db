@@ -1,17 +1,6 @@
 name: Docker Build & Publish
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'migrations/**'
-      - 'seeds/**'
-      - 'scripts/seed.sh'
-      - 'Dockerfile.migrate'
-      - 'Dockerfile.seed'
-      - '.github/workflows/docker.yml'
-
   workflow_dispatch:
     inputs:
       image:
@@ -39,53 +28,32 @@ env:
 
 jobs:
   plan:
-    name: Select changed images
+    name: Select authorized images
     runs-on: ubuntu-latest
     outputs:
       migrate: ${{ steps.select.outputs.migrate }}
       seed: ${{ steps.select.outputs.seed }}
     steps:
-      - name: Checkout repository history
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Select images
         id: select
         env:
-          EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
           IMAGE: ${{ inputs.image }}
           PROMOTE_LATEST: ${{ inputs.promote_latest }}
         run: |
           set -euo pipefail
           migrate=false
           seed=false
-          if [[ "$EVENT" == workflow_dispatch ]]; then
-            if [[ "$PROMOTE_LATEST" == true && "$REF" != refs/heads/main ]]; then
-              echo 'latest promotion is allowed only from main' >&2
-              exit 1
-            fi
-            case "$IMAGE" in
-              migrate) migrate=true ;;
-              seed) seed=true ;;
-              both) migrate=true; seed=true ;;
-              *) echo 'Invalid image selection' >&2; exit 1 ;;
-            esac
-          else
-            [[ "$EVENT" == push && "$REF" == refs/heads/main ]]
-            git cat-file -e "${BEFORE}^{commit}"
-            git cat-file -e "${AFTER}^{commit}"
-            changed="$(git diff --name-only "$BEFORE" "$AFTER")"
-            while IFS= read -r path; do
-              case "$path" in
-                migrations/*|Dockerfile.migrate|.github/workflows/docker.yml) migrate=true ;;
-                seeds/*|scripts/seed.sh|Dockerfile.seed) seed=true ;;
-              esac
-            done <<< "$changed"
+          if [[ "$PROMOTE_LATEST" == true && "$REF" != refs/heads/main ]]; then
+            echo 'latest promotion is allowed only from main' >&2
+            exit 1
           fi
+          case "$IMAGE" in
+            migrate) migrate=true ;;
+            seed) seed=true ;;
+            both) migrate=true; seed=true ;;
+            *) echo 'Invalid image selection' >&2; exit 1 ;;
+          esac
           echo "migrate=$migrate" >> "$GITHUB_OUTPUT"
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
 
