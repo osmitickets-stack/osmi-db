@@ -31,7 +31,7 @@ def run(*args, data=None):
 def main():
     files = sorted((ROOT / 'migrations').glob('*.up.sql'))
     versions = [int(p.name.split('_')[0]) for p in files]
-    assert versions == list(range(1, 33)), 'Unexpected migration sequence'
+    assert versions == list(range(1, 34)), 'Unexpected migration sequence'
     before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     account_audit = (ROOT / 'scripts' / 'a5_2_audit_accounts.sql').read_text(encoding='utf-8')
     name = 'osmi-a5-migrations-' + uuid.uuid4().hex[:12]
@@ -103,6 +103,7 @@ def main():
                 if db == 'a5_upgrade' and int(path.name.split('_')[0]) == 32:
                     assert historical_rows(db) == legacy_before, 'Migration modified historical purchase, QR or roles'
             assert sql(db, "SELECT to_regclass('auth.customer_registration_send_attempts') IS NOT NULL AND to_regclass('billing.refund_review_cases') IS NOT NULL").strip() == 't'
+            assert sql(db, "SELECT count(*) FROM billing.checkout_acceptances").strip() == '0'
             assert sql(db, "SELECT to_regclass('billing.guest_purchase_sessions') IS NOT NULL AND to_regclass('billing.guest_recoverable_tickets') IS NOT NULL").strip() == 't'
         assert sql('a5_upgrade', "SELECT count(*) FROM auth.users WHERE email='synthetic-a5@example.invalid'").strip() == '1'
         assert sql('a5_upgrade', "SELECT count(*) FROM crm.customers WHERE email='synthetic-a5@example.invalid' AND user_id IS NULL").strip() == '1'
@@ -127,15 +128,41 @@ def main():
             print('\n'.join(list(difflib.unified_diff(normalized[1].splitlines(), restored_normalized.splitlines()))[:45]))
             raise AssertionError('Restored schema differs')
         assert historical_rows('a5_restored') == legacy_before, 'Restore lost historical purchase, QR or roles'
+        down33 = ROOT / 'migrations' / '000033_checkout_acceptance.down.sql'
+        sql('a5_restored', down33.read_text(encoding='utf-8-sig'))
+        assert sql('a5_restored', "SELECT to_regclass('billing.checkout_acceptances') IS NULL").strip() == 't'
         down32 = ROOT / 'migrations' / '000032_buyer_support_qr_scope.down.sql'
-        sql('a5_restored',down32.read_text(encoding='utf-8-sig'))
+        sql('a5_restored', down32.read_text(encoding='utf-8-sig'))
         assert sql('a5_restored', "SELECT count(*) FROM information_schema.columns WHERE table_schema='billing' AND table_name='buyer_support_tickets' AND column_name IN ('qr_alias','qr_source_sha256')").strip() == '0'
         assert historical_rows('a5_restored') == legacy_before, 'Rollback modified historical purchase, QR or roles'
-        sql('a5_restored',files[-1].read_text(encoding='utf-8-sig'))
-        assert historical_rows('a5_restored') == legacy_before, 'Reapplying migration changed historical rows'
+        for migration in files[-2:]:
+            sql('a5_restored', migration.read_text(encoding='utf-8-sig'))
+        assert historical_rows('a5_restored') == legacy_before, 'Reapplying migrations changed historical rows'
         print('A56_MIGRATION_ROLLBACK=PASS|ORDERS_QR_ROLES_PRESERVED=PASS')
+
+        sql('a5_restored', """
+            INSERT INTO billing.checkout_policy_versions(version, terms_sha256, privacy_notice_sha256, published_at)
+            VALUES ('synthetic-ci-v1', decode(repeat('01', 32), 'hex'), decode(repeat('02', 32), 'hex'), now());
+            INSERT INTO billing.checkout_acceptances(order_id, policy_version, buyer_kind)
+            SELECT id, 'synthetic-ci-v1', 'guest' FROM billing.orders
+            WHERE customer_email = 'synthetic-a56@example.invalid';
+        """)
+        try:
+            sql('a5_restored', down33.read_text(encoding='utf-8-sig'))
+        except RuntimeError as error:
+            assert 'checkout policy versions or acceptance evidence exist' in str(error), 'Unexpected rollback failure'
+        else:
+            raise AssertionError('Rollback removed checkout acceptance evidence')
+        assert sql('a5_restored', """
+            SELECT count(*) FROM billing.checkout_acceptances AS a
+            JOIN billing.checkout_policy_versions AS p ON p.version = a.policy_version
+            WHERE p.version = 'synthetic-ci-v1' AND a.buyer_kind = 'guest'
+              AND encode(p.terms_sha256, 'hex') = repeat('01', 32)
+              AND encode(p.privacy_notice_sha256, 'hex') = repeat('02', 32)
+        """).strip() == '1', 'Checkout acceptance evidence was altered'
+        print('A5_ACCEPTANCE_SCHEMA33=PASS|EMPTY_DOWN_UP=PASS|EVIDENCE_ROLLBACK_BLOCKED=PASS')
         assert before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-        print('A5_MIGRATIONS=PASS|FRESH=1_TO_32|UPGRADE=16_TO_32|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
+        print('A5_MIGRATIONS=PASS|FRESH=1_TO_33|UPGRADE=16_TO_33|SYNTHETIC_ROWS_PRESERVED=PASS|SCHEMAS_EQUAL=PASS')
         print('SYNTHETIC_BACKUP_RESTORE=PASS|SHA256=' + backup_hash)
         print('A5_2_ACCOUNT_AUDIT=PASS|PRE_17=PASS|UPGRADED=PASS|REDACTED=PASS')
     finally:
